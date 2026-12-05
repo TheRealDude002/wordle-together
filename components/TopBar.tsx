@@ -13,7 +13,7 @@ const LINKS: { view: View; label: string }[] = [
 
 /** Which top-level link a page belongs under. */
 function section(v: View): View {
-  if (v === "solo" || v === "friends" || v === "match") return "home";
+  if (v === "solo" || v === "friends" || v === "versus" || v === "match") return "home";
   return v;
 }
 

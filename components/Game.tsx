@@ -12,6 +12,7 @@ import Keyboard from "./Keyboard";
 import Leaderboard from "./Leaderboard";
 import Modal from "./Modal";
 import { IconBack, IconChart, IconCopy, IconFlag, IconGear, IconHelp, IconLeave, IconMic, IconPlus, IconSpeaker } from "./Icons";
+import DuelStage, { fmtClock } from "./DuelStage";
 import Rules from "./Rules";
 
 type ModalKind = null | "help" | "stats" | "settings" | "report" | "leave" | "skip" | "lb";
@@ -21,7 +22,7 @@ interface Props {
   session: Creds;
   settings: Settings;
   onSettings: (s: Settings) => void;
-  onExit: (msg?: string, rematch?: boolean) => void;
+  onExit: (msg?: string, rematch?: boolean, kind?: "coop" | "duel") => void;
   onHome: () => void;
 }
 
@@ -42,6 +43,9 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   const [reactOpen, setReactOpen] = useState(false);
   const [bubble, setBubble] = useState<{ key: number; text: string; name: string; color: number } | null>(null);
   const lastReact = useRef<number | null>(null);
+  const [tick, setTick] = useState(0); // re-render a few times a second while a clock is showing
+  const offsetRef = useRef(0); // server clock minus this device's clock
+  const lastKick = useRef(0);
 
   const sinceRef = useRef(-1);
   const sigRef = useRef(0);
@@ -73,7 +77,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
       exited.current = true;
       voiceRef.current?.stop();
       saveSession(null);
-      onExit(msg, rematch);
+      onExit(msg, rematch, pubRef.current?.mode === "duel" ? "duel" : "coop");
     },
     [onExit]
   );
@@ -202,6 +206,29 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
     };
   }, [session, exit]);
 
+  // ---------- clocks (time attack and races) ----------
+  const timerNow = pub?.timer?.now;
+  const hasTimer = !!pub?.timer;
+  useEffect(() => {
+    if (timerNow !== undefined) offsetRef.current = timerNow - Date.now();
+  }, [timerNow]);
+  useEffect(() => {
+    if (!hasTimer) return;
+    const i = setInterval(() => setTick((t) => t + 1), 250);
+    return () => clearInterval(i);
+  }, [hasTimer]);
+  useEffect(() => {
+    // when the clock hits zero, ask the server to settle the round
+    const pp = pubRef.current;
+    const t = pp?.timer;
+    if (!pp || !t || !t.endsAt) return;
+    const finished = pp.duel ? pp.duel.over : pp.round.status !== "playing";
+    if (!finished && Date.now() + offsetRef.current >= t.endsAt && Date.now() - lastKick.current > 1000) {
+      lastKick.current = Date.now();
+      kickRef.current();
+    }
+  }, [tick]);
+
   // keep the voice connection alive after tab changes and clean up on unmount
   useEffect(() => {
     return () => {
@@ -287,7 +314,11 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   const press = useCallback(
     (key: string) => {
       const p = pubRef.current;
-      if (!p || p.closed || p.needsPartner || p.round.status !== "playing") return;
+      if (!p || p.closed || p.needsPartner || p.round.status !== "playing" || p.duel?.over) return;
+      if (p.timer) {
+        const n = Date.now() + offsetRef.current;
+        if (n < p.timer.startsAt || (p.timer.endsAt && n >= p.timer.endsAt)) return;
+      }
       const draftLen = p.round.draft.length;
       if (key === "ENTER") {
         if (draftLen < 5) {
@@ -394,7 +425,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   }
   async function copyInvite() {
     if (!pub) return;
-    const url = `${window.location.origin}/?room=${pub.code}`;
+    const url = `${window.location.origin}/?room=${pub.code}${pub.mode === "duel" ? "&race=1" : ""}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -407,7 +438,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   async function shareInvite() {
     if (!pub) return;
     try {
-      await navigator.share({ title: "Wordle Together", text: `Join my room ${pub.code}`, url: `${window.location.origin}/?room=${pub.code}` });
+      await navigator.share({ title: "Wordle Together", text: `Join my room ${pub.code}`, url: `${window.location.origin}/?room=${pub.code}${pub.mode === "duel" ? "&race=1" : ""}` });
     } catch {
       /* cancelled */
     }
@@ -437,7 +468,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
 
   const round = pub.round;
   const won = round.status === "won";
-  const over = round.status !== "playing";
+  const over = pub.duel ? pub.duel.over : round.status !== "playing";
   const isHost = pub.hostPid === pub.me;
   const winRate = pub.stats.played ? Math.round((pub.stats.won / pub.stats.played) * 100) : 0;
   const voiceLabel: Record<VoiceStatus, string> = {
@@ -449,13 +480,34 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
     denied: "Mic blocked",
     error: "Voice error",
   };
-  const locked = pub.needsPartner && !pub.closed;
-  const modeTitle = pub.mode === "solo" ? "Solo" : pub.mode === "random" ? "Quick match" : "With a friend";
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const locked = pub.needsPartner && !pub.closed;
+  const waitingPanel = locked ? (
+    <div className="waiting" role="status">
+      <h2>{pub.mode === "duel" ? "Waiting for your opponent" : "Waiting for your partner"}</h2>
+      <p>{pub.mode === "duel" ? "The race starts with a 3-2-1 as soon as they join. Send them this code:" : "The board unlocks as soon as someone joins. Send them this code:"}</p>
+      <div className="bigcode" aria-label={`Room code ${pub.code.split("").join(" ")}`}>{pub.code}</div>
+      <div className="actions">
+        <button className="btn primary lg" onClick={copyInvite}>
+          {copied ? "Link copied" : "Copy invite link"}
+        </button>
+        {canShare && (
+          <button className="btn lg" onClick={() => void shareInvite()}>
+            Share
+          </button>
+        )}
+      </div>
+    </div>
+  ) : null;
+  const matchmade = pub.mode === "random" || !!pub.duel?.matchmade;
+  const modeTitle = pub.mode === "solo" ? (pub.timer?.endsAt ? "Time attack" : "Solo") : pub.mode === "duel" ? "Race" : pub.mode === "random" ? "Quick match" : "With a friend";
+  const nowMs = Date.now() + offsetRef.current;
+  const counting = !!pub.timer && pub.timer.startsAt > nowMs;
+  const myDone = round.status !== "playing";
   const voiceActive = voice === "waiting" || voice === "connecting" || voice === "connected";
 
   return (
-    <div className="app">
+    <div className={"app" + (pub.duel ? " wide" : "")}>
       <header className="gamebar">
         <button className="back" onClick={onHome} aria-label="Back to home">
           <IconBack /> <span>Home</span>
@@ -465,7 +517,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
           {pub.daily && <span className="dailytag">Daily</span>}
         </div>
         <div className="group">
-          {!pub.daily && (
+          {!pub.daily && pub.mode !== "duel" && (
             <button className="icon-btn" onClick={newWord} aria-label="New word" title={pub.mode === "random" ? "New word (after this round)" : "New word"} disabled={pub.needsPartner || (pub.mode === "random" && !over)}>
               <IconPlus />
             </button>
@@ -505,13 +557,13 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
             {pub.players.length < 2 && <span className="pill away">Seat open</span>}
           </div>
           <div className="tools">
-            {pub.mode === "friends" ? (
+            {pub.mode === "friends" || (pub.mode === "duel" && !matchmade) ? (
               <button className="btn codechip" onClick={copyInvite} title="Copy invite link">
                 {pub.code} <IconCopy />
                 {copied ? " ✓" : ""}
               </button>
             ) : (
-              <span className="pill">Random match</span>
+              <span className="pill">{pub.mode === "duel" ? "Random race" : "Random match"}</span>
             )}
             {partner && (
               <div className="reactwrap">
@@ -529,7 +581,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
                 )}
               </div>
             )}
-            {partner &&
+            {partner && pub.mode !== "duel" &&
               (voiceActive ? (
                 <>
                   <button className={`btn ${voice === "connected" ? "live" : ""}`} onClick={stopVoice} title="Turn voice off">
@@ -547,12 +599,12 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
                   <IconMic /> {voiceLabel[voice]}
                 </button>
               ))}
-            {pub.mode === "random" && partner && (
+            {matchmade && partner && (
               <button className="icon-btn sm" onClick={() => setModal("report")} aria-label="Report player" title="Report player">
                 <IconFlag />
               </button>
             )}
-            <button className="icon-btn sm" onClick={() => (pub.mode === "random" ? setModal("leave") : void leaveRoom())} aria-label="Leave room" title="Leave room">
+            <button className="icon-btn sm" onClick={() => (matchmade ? setModal("leave") : void leaveRoom())} aria-label="Leave room" title="Leave room">
               <IconLeave />
             </button>
           </div>
@@ -567,7 +619,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
           </button>
         </div>
       )}
-      {pub.mode === "random" && partnerAway && !pub.closed && (
+      {matchmade && partnerAway && !pub.closed && !over && (
         <div className="banner warn">
           <span>Your partner seems to have disconnected.</span>
           <button className="btn" onClick={() => exit(undefined, true)}>
@@ -584,32 +636,37 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
         </div>
       )}
 
-      <div className="quota" aria-live="polite">
-        {pub.daily ? `Daily word for ${pub.daily}` : pub.quota ? `Your guesses this round: ${pub.quota.used}/${pub.quota.max}${pub.hard ? " · hard mode" : ""}` : pub.hard ? "Hard mode on" : ""}
-      </div>
+      {!pub.duel && (
+        <div className="quota" aria-live="polite">
+          {pub.daily ? `Daily word for ${pub.daily}` : pub.quota ? `Your guesses this round: ${pub.quota.used}/${pub.quota.max}${pub.hard ? " · hard mode" : ""}` : pub.hard ? "Hard mode on" : ""}
+        </div>
+      )}
+      {!pub.duel && pub.timer && pub.timer.endsAt > 0 && (
+        <div className={`clock${pub.timer.endsAt - nowMs <= 30_000 && !over ? " low" : ""}`} role="timer" aria-label="Time left">
+          {fmtClock(over && round.timedOut ? 0 : pub.timer.endsAt - nowMs)}
+        </div>
+      )}
 
-      <div className={`stage${locked ? " locked" : ""}`}>
-        <Board guesses={round.guesses} draft={round.draft} status={round.status} players={pub.players} shake={shake} animateFrom={animFrom.current ?? 99} />
-        {locked && (
-          <div className="waiting" role="status">
-            <h2>{pub.players.length < 2 && round.draft.length === 0 && round.guesses.length === 0 ? "Waiting for your partner" : "Your partner left"}</h2>
-            <p>The board unlocks as soon as someone joins. Send them this code:</p>
-            <div className="bigcode" aria-label={`Room code ${pub.code.split("").join(" ")}`}>{pub.code}</div>
-            <div className="actions">
-              <button className="btn primary lg" onClick={copyInvite}>
-                {copied ? "Link copied" : "Copy invite link"}
-              </button>
-              {canShare && (
-                <button className="btn lg" onClick={() => void shareInvite()}>
-                  Share
-                </button>
-              )}
-            </div>
+      {pub.duel ? (
+        <DuelStage
+          pub={pub}
+          now={nowMs}
+          shake={shake}
+          animFrom={animFrom.current ?? 99}
+          waiting={waitingPanel}
+          keyboard={<Keyboard states={kb} onKey={press} disabled={locked || counting || myDone} />}
+          onRematch={() => send({ type: "next", n: round.n })}
+          onHome={onHome}
+        />
+      ) : (
+        <>
+          <div className={`stage${locked ? " locked" : ""}`}>
+            <Board guesses={round.guesses} draft={round.draft} status={round.status} players={pub.players} shake={shake} animateFrom={animFrom.current ?? 99} />
+            {waitingPanel}
           </div>
-        )}
-      </div>
-
-      <Keyboard states={kb} onKey={press} disabled={locked} />
+          <Keyboard states={kb} onKey={press} disabled={locked || (!!pub.timer && round.status === "playing" && pub.timer.endsAt > 0 && nowMs >= pub.timer.endsAt)} />
+        </>
+      )}
 
       {toast && <div className="toast" role="status">{toast}</div>}
       {bubble && (
@@ -621,9 +678,9 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
 
       {pub.closed && (
         <Modal title="Room ended" onClose={() => exit()}>
-          <p style={{ textAlign: "center" }}>{pub.mode === "random" ? "Your partner left the room." : "This room has ended."}</p>
+          <p style={{ textAlign: "center" }}>{matchmade ? (pub.mode === "duel" ? "Your opponent left the race." : "Your partner left the room.") : "This room has ended."}</p>
           <div className="actions">
-            {pub.mode === "random" && (
+            {matchmade && (
               <button className="btn primary lg" onClick={() => exit(undefined, true)}>
                 Find a new partner
               </button>
@@ -635,8 +692,8 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
         </Modal>
       )}
 
-      {!pub.closed && showEnd && over && modal === null && (
-        <Modal title={won ? (pub.mode === "solo" ? "You solved it!" : "You solved it together!") : "Out of guesses"} onClose={() => setShowEnd(false)}>
+      {!pub.closed && !pub.duel && showEnd && over && modal === null && (
+        <Modal title={won ? (pub.mode === "solo" ? "You solved it!" : "You solved it together!") : round.timedOut ? "Time's up" : "Out of guesses"} onClose={() => setShowEnd(false)}>
           <p style={{ textAlign: "center", margin: 0 }}>{won ? `Solved in ${round.guesses.length} ${round.guesses.length === 1 ? "guess" : "guesses"}` : "The word was"}</p>
           <div className="answer">{round.answer}</div>
           <p style={{ textAlign: "center" }}>

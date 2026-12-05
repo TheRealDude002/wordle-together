@@ -35,6 +35,8 @@ To try two players on one computer, use two browser profiles (or one normal and 
 ## Features
 
 - **Solo play:** endless words, or today's daily word on your own. The answer stays on the server until the round ends. Solo daily results are ranked for signed-in players.
+- **Race mode:** two players get the same word on separate boards with a shared clock (3, 5 or 10 minutes in a private room, 5 in quick match) and a 3-2-1 start. Each player sees the other's board only as blurred progress (rows used and letters typed, never letters or colours, since colours would leak the word). When both finish, or time runs out, both boards are revealed side by side. Fewest guesses wins; with equal guesses the faster finish wins; if only one solves it, that player wins. No voice chat. Works in private rooms (invite link carries `&race=1`) and in quick match (choose Race).
+- **Time attack:** solo, 1, 2, 3 or 5 minutes per word, a fresh clock for each new word.
 - **Shared board:** either player can type, delete and submit. Each letter is written in its author's ink (blue or magenta). The board is **locked until the second player joins** (enforced on the server, not just in the UI), and locks again if the partner leaves.
 - **Navigation:** separate pages for Play, Solo, With a friend, Quick match, Daily, Leaderboard, How to play and Account, addressed by hash (`#/solo`, `#/daily`, ...) so Back, Forward and refresh work. Leaving a game with Home keeps it open and shows a "Back to game" link.
 - **Voice chat:** WebRTC audio, peer-to-peer. The server only relays tiny offer/answer/ICE messages. It starts only when *both* players click Voice, and each can mute their mic or their partner.

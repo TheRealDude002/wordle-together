@@ -325,3 +325,70 @@ h1, h2, h3 { font-family: var(--slab); line-height: 1.15; margin: 0; }
 /* after the check, the ink dot keeps showing who wrote each hero letter */
 .hero-tile::after { content: ""; position: absolute; top: -5px; right: -5px; width: 11px; height: 11px; border-radius: 50%; background: var(--ink); border: 2px solid var(--bg); animation: dotin 0.3s ease both; animation-delay: calc(3.4s + var(--i) * 0.22s); }
 @keyframes dotin { from { transform: scale(0); } to { transform: scale(1); } }
+
+/* ---------- time limits, segmented controls ---------- */
+.seg { display: inline-flex; gap: 4px; background: var(--sheet-2); border: 1.5px solid var(--line); padding: 3px; border-radius: 11px; margin: 0 0 14px; }
+.seg.wide { display: flex; max-width: 360px; margin-bottom: 18px; }
+.seg button { flex: 1; border: 0; background: transparent; height: 36px; padding: 0 14px; border-radius: 8px; font-weight: 650; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.seg button.on { background: var(--text); color: var(--bg); }
+.seg button:disabled { opacity: 0.6; cursor: not-allowed; }
+.choices.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.choices.three .choice { padding-right: 20px; }
+.choices.three .choice + .choice { padding-left: 20px; }
+@media (max-width: 900px) {
+  .choices.three { grid-template-columns: 1fr; }
+  .choices.three .choice, .choices.three .choice + .choice { padding: 20px 0 6px; border-left: 0; }
+  .choices.three .choice + .choice { border-top: 1.5px solid var(--line); }
+}
+.clock { text-align: center; font-family: var(--slab); font-weight: 800; font-size: 38px; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; margin: 0 0 6px; }
+.clock.low { color: var(--pink); }
+
+/* ---------- race ---------- */
+.app.wide { max-width: 1120px; }
+.duel { display: grid; grid-template-columns: 1fr; gap: 10px; --tile: clamp(34px, min(54px, calc((100vw - 56px) / 5), calc((100dvh - 600px) / 6)), 54px); }
+.duel .clock { grid-column: 1 / -1; font-size: 30px; margin: 0; }
+.duel-head { display: flex; align-items: center; gap: 8px; justify-content: center; margin-bottom: 8px; font-size: 15px; }
+.duel-head .dot { width: 10px; height: 10px; border-radius: 50%; }
+.duel-head small { color: var(--muted); font-size: 13px; }
+.duel-me { display: flex; flex-direction: column; min-width: 0; }
+.duel-opp { order: -1; }
+.duel-opp { --tile: 16px; }
+.duel-opp .board { gap: 4px; margin-bottom: 4px; }
+.duel-opp .row { gap: 4px; }
+.duel-opp .hiddennote { display: none; }
+.blurred { filter: blur(4px); opacity: 0.9; }
+.tile.ghost { background: color-mix(in srgb, var(--oc) 32%, var(--sheet)); border-color: var(--oc); }
+.duel-note { text-align: center; margin: 0 0 10px; font-size: 14.5px; color: var(--muted); }
+.hiddennote { text-align: center; color: var(--muted); font-size: 13.5px; max-width: 28ch; margin: 18px auto 0; }
+.countdown { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: 12px; z-index: 5; }
+.countdown small { font-size: 15px; color: var(--muted); }
+.countdown b { font-family: var(--slab); font-size: 110px; line-height: 1; }
+@media (min-width: 900px) {
+  .duel { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 40px; align-items: start; --tile: clamp(38px, min(62px, calc((100vw - 170px) / 11), calc((100dvh - 560px) / 6)), 62px); }
+  .duel-opp { order: 0; --tile: clamp(38px, min(62px, calc((100vw - 170px) / 11), calc((100dvh - 560px) / 6)), 62px); padding-top: 0; }
+  .duel-opp .board { gap: 8px; margin-bottom: 14px; }
+  .duel-opp .row { gap: 8px; }
+  .duel-opp .hiddennote { display: block; }
+  .blurred { filter: blur(6px); }
+}
+.duel-result { max-width: 860px; margin: 8px auto 0; text-align: center; }
+.duel-result h2 { font-size: clamp(34px, 6vw, 52px); letter-spacing: -0.02em; }
+.duel-result h2.won { color: var(--correct); }
+.duel-result .why { color: var(--muted); font-size: 17px; margin: 8px 0 4px; }
+.duel-result .theword { margin: 0 0 18px; }
+.duel-result .theword b { font-family: var(--slab); font-size: 22px; letter-spacing: 0.14em; text-transform: uppercase; }
+.sidebyside { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; justify-items: center; --tile: clamp(26px, 7vw, 54px); }
+.sidebyside figure { margin: 0; min-width: 0; }
+.sidebyside figcaption { display: grid; justify-items: center; gap: 2px; margin-bottom: 10px; font-size: 16px; }
+.sidebyside figcaption .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+.sidebyside figcaption small { color: var(--muted); font-size: 14px; }
+.sidebyside .board { gap: 5px; }
+.sidebyside .row { gap: 5px; }
+.duel-result .score { color: var(--muted); margin: 6px 0 14px; }
+.duel-result .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+@media (max-width: 899px) {
+  /* in a race the board headings already name both players; save the row for the keyboard */
+  .app.wide .roombar .players { display: none; }
+  .app.wide .roombar { justify-content: flex-end; padding-bottom: 6px; margin-bottom: 4px; }
+  .app.wide .gamebar { padding-bottom: 4px; }
+}

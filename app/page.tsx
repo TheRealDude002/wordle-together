@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Game from "../components/Game";
 import Match from "../components/Match";
-import { Account, Daily, Friends, Home, How, LeaderboardPage, Solo } from "../components/Pages";
+import { Account, Daily, Friends, Home, How, LeaderboardPage, Solo, Versus } from "../components/Pages";
 import type { PageProps } from "../components/Pages";
 import TopBar from "../components/TopBar";
 import { api, loadSession, loadSettings, saveSession, saveSettings } from "../lib/client";
@@ -16,6 +16,7 @@ export default function Page() {
   const [session, setSession] = useState<Creds | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [autoMatch, setAutoMatch] = useState(false);
+  const [matchKind, setMatchKind] = useState<"coop" | "duel">("coop");
   const [settings, setSettings] = useState<Settings>({ dark: false, contrast: false, reactions: true });
   const [account, setAccount] = useState<AccountInfo | null>(null);
 
@@ -27,7 +28,8 @@ export default function Page() {
       .then((r) => setAccount(r.account))
       .catch(() => {});
     // An invite link (/?room=CODE) opens the join screen.
-    if (new URLSearchParams(window.location.search).get("room") && !window.location.hash) go("friends");
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("room") && !window.location.hash) go(q.get("race") ? "versus" : "friends");
     const saved = loadSession();
     if (!saved) {
       setReady(true);
@@ -53,10 +55,11 @@ export default function Page() {
   );
 
   const handleExit = useCallback(
-    (msg?: string, rematch?: boolean) => {
+    (msg?: string, rematch?: boolean, kind?: "coop" | "duel") => {
       setSession(null);
       setNotice(msg ?? null);
       setAutoMatch(!!rematch);
+      if (rematch) setMatchKind(kind ?? "coop");
       go(rematch ? "match" : "home");
       api<{ account: AccountInfo | null }>("me")
         .then((r) => setAccount(r.account))
@@ -85,8 +88,10 @@ export default function Page() {
           <Solo {...props} />
         ) : view === "friends" ? (
           <Friends {...props} />
+        ) : view === "versus" ? (
+          <Versus {...props} />
         ) : view === "match" ? (
-          <Match key={autoMatch ? "again" : "match"} {...props} autoStart={autoMatch} />
+          <Match key={autoMatch ? "again" : "match"} {...props} autoStart={autoMatch} initialKind={matchKind} />
         ) : view === "daily" ? (
           <Daily {...props} />
         ) : view === "leaderboard" ? (

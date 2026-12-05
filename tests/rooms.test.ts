@@ -279,3 +279,159 @@ test("solo room: playable alone, nobody can join, no voice or reactions, endless
   const skipped = await rooms.act(room.code, S.pid, S.token, { type: "next", force: true });
   assert.equal(skipped.round.n, 3);
 });
+
+// ---------------------------------------------------------------- race (duel) mode and time attack
+async function startedDuel(answer = "plumb", limitMin = 5) {
+  const { room, creds } = await rooms.createRoom("duel", [{ name: "A", device: D(), ip: ip(1) }], { limitMin });
+  const A = creds[0];
+  const B = await rooms.joinRoom(room.code, { name: "B", device: D(), ip: ip(2) });
+  await setRoom(room.code, (r) => {
+    r.round.answer = answer;
+    r.round.startedAt = Date.now() - 1000; // skip the countdown
+    r.round.endsAt = r.round.startedAt + limitMin * 60_000;
+  });
+  return { code: room.code, A, B };
+}
+const guess = async (code: string, c: { pid: string; token: string }, w: string) => {
+  await type(code, c, w);
+  return rooms.act(code, c.pid, c.token, { type: "submit" });
+};
+
+test("race: locked until the opponent joins, then a countdown, no voice", async () => {
+  const { room, creds } = await rooms.createRoom("duel", [{ name: "A", device: D(), ip: ip(1) }], { limitMin: 5 });
+  const A = creds[0];
+  assert.equal((await rooms.poll(room.code, A.pid, A.token, -1, 0)).state?.needsPartner, true);
+  await assert.rejects(rooms.act(room.code, A.pid, A.token, { type: "letter", ch: "a" }), /Waiting for your opponent/);
+  const B = await rooms.joinRoom(room.code, { name: "B", device: D(), ip: ip(2) });
+  await assert.rejects(rooms.act(room.code, A.pid, A.token, { type: "letter", ch: "a" }), /Get ready/);
+  const st = (await rooms.poll(room.code, A.pid, A.token, -1, 0)).state!;
+  assert.ok(st.timer && st.timer.startsAt > st.timer.now, "countdown is running");
+  await assert.rejects(rooms.act(room.code, B.pid, B.token, { type: "voice", on: true }), /isn't available in a race/);
+});
+
+test("race: boards are private, the opponent only sees progress, never letters or colours", async () => {
+  const { code, A, B } = await startedDuel();
+  await guess(code, A, "crane");
+  await type(code, A, "ab");
+  const b = (await rooms.poll(code, B.pid, B.token, -1, 0)).state!;
+  assert.equal(b.round.guesses.length, 0);
+  assert.deepEqual(b.duel!.opp && { g: b.duel!.opp.guesses, d: b.duel!.opp.draftLen, f: b.duel!.opp.finished }, { g: 1, d: 2, f: false });
+  assert.ok(!JSON.stringify(b).includes("crane"), "opponent's word is not in B's payload");
+  assert.equal(b.round.answer, undefined);
+  const a = (await rooms.poll(code, A.pid, A.token, -1, 0)).state!;
+  assert.equal(a.round.guesses[0].word, "crane");
+  assert.equal(a.round.draft.length, 2);
+});
+
+test("race: one solves, the other fails -> solver wins and both boards are revealed", async () => {
+  const { code, A, B } = await startedDuel("plumb");
+  const won = await guess(code, A, "plumb");
+  assert.equal(won.round.status, "won");
+  assert.equal(won.round.answer, undefined, "answer stays hidden until both are done");
+  assert.equal(won.duel!.over, false);
+  await assert.rejects(rooms.act(code, A.pid, A.token, { type: "letter", ch: "a" }), /finished/);
+  let st = won;
+  for (const w of ["crane", "slate", "trout", "wound", "pious", "fishy"]) st = await guess(code, B, w);
+  assert.equal(st.duel!.over, true);
+  assert.equal(st.duel!.result!.winner, A.pid);
+  assert.equal(st.duel!.result!.reason, "only-solver");
+  assert.equal(st.round.answer, "plumb");
+  assert.equal(st.duel!.result!.boards[A.pid].guesses.length, 1);
+  assert.equal(st.duel!.result!.boards[B.pid].guesses.length, 6);
+  assert.equal(st.duel!.wins[A.pid], 1);
+});
+
+test("race: both solve -> fewer guesses wins, then the faster finish", async () => {
+  const x = await startedDuel("plumb");
+  await guess(x.code, x.A, "crane");
+  await guess(x.code, x.A, "plumb");
+  await new Promise((r) => setTimeout(r, 15));
+  await guess(x.code, x.B, "slate");
+  await guess(x.code, x.B, "plumb");
+  let st = (await rooms.poll(x.code, x.A.pid, x.A.token, -1, 0)).state!;
+  assert.equal(st.duel!.over, true);
+  assert.equal(st.duel!.result!.reason, "faster"); // 2 guesses each, A finished first
+  assert.equal(st.duel!.result!.winner, x.A.pid);
+
+  const y = await startedDuel("plumb");
+  await guess(y.code, y.A, "crane");
+  await guess(y.code, y.A, "plumb");
+  await guess(y.code, y.B, "plumb");
+  st = (await rooms.poll(y.code, y.A.pid, y.A.token, -1, 0)).state!;
+  assert.equal(st.duel!.result!.winner, y.B.pid);
+  assert.equal(st.duel!.result!.reason, "fewer-guesses");
+});
+
+test("race: time runs out -> unfinished boards time out, result is settled by the next poll", async () => {
+  const { code, A, B } = await startedDuel("plumb", 3);
+  await guess(code, A, "crane");
+  await setRoom(code, (r) => (r.round.endsAt = Date.now() - 1));
+  const a = (await rooms.poll(code, A.pid, A.token, -1, 0)).state!;
+  assert.equal(a.duel!.over, true);
+  assert.equal(a.round.timedOut, true);
+  assert.equal(a.duel!.result!.reason, "nobody");
+  assert.equal(a.duel!.result!.winner, null);
+  assert.equal(a.duel!.result!.boards[B.pid].status, "timeout");
+  await assert.rejects(rooms.act(code, B.pid, B.token, { type: "letter", ch: "a" }), /over/);
+
+  // one solved before time ran out, the other timed out -> solver wins
+  const z = await startedDuel("plumb", 3);
+  await guess(z.code, z.A, "plumb");
+  await setRoom(z.code, (r) => (r.round.endsAt = Date.now() - 1));
+  const s = (await rooms.poll(z.code, z.B.pid, z.B.token, -1, 0)).state!;
+  assert.equal(s.duel!.result!.winner, z.A.pid);
+});
+
+test("race: rematch starts a fresh word and boards; leaving a private race resets it", async () => {
+  const { code, A, B } = await startedDuel("plumb");
+  await assert.rejects(rooms.act(code, A.pid, A.token, { type: "next" }), /Finish this round/);
+  await guess(code, A, "plumb");
+  const done = await guess(code, B, "plumb");
+  assert.equal(done.duel!.over, true);
+  const again = await rooms.act(code, A.pid, A.token, { type: "next", n: done.round.n });
+  assert.equal(again.round.n, done.round.n + 1);
+  assert.equal(again.round.guesses.length, 0);
+  assert.equal(again.duel!.over, false);
+  assert.ok(again.timer!.startsAt > again.timer!.now, "countdown again");
+  const same = await rooms.act(code, B.pid, B.token, { type: "next", n: done.round.n }); // stale click is ignored
+  assert.equal(same.round.n, again.round.n);
+  await rooms.act(code, B.pid, B.token, { type: "leave" });
+  const st = (await rooms.poll(code, A.pid, A.token, -1, 0)).state!;
+  assert.equal(st.needsPartner, true);
+  assert.deepEqual(st.duel!.wins, {});
+});
+
+test("quick match: race and co-op players wait in separate lines", async () => {
+  await store.del("mm:queue");
+  const a = D(), b = D(), c = D();
+  const t1 = (await mm.findMatch({ name: "A", device: a, ip: ip(1), kind: "duel" })) as any;
+  assert.equal(t1.status, "waiting");
+  const coop = (await mm.findMatch({ name: "C", device: c, ip: ip(3) })) as any;
+  assert.equal(coop.status, "waiting", "a co-op searcher does not pair with a race searcher");
+  const m = (await mm.findMatch({ name: "B", device: b, ip: ip(2), kind: "duel" })) as any;
+  assert.equal(m.status, "matched");
+  const st = (await rooms.poll(m.code, m.pid, m.token, -1, 0)).state!;
+  assert.equal(st.mode, "duel");
+  assert.equal(st.duel!.matchmade, true);
+  assert.equal(st.needsPartner, false);
+  assert.ok(st.timer!.endsAt - st.timer!.startsAt === 5 * 60_000);
+  await mm.cancelMatch(coop.ticket);
+});
+
+test("time attack (solo): clock runs, expiry loses the round and reveals the word", async () => {
+  const { room, creds } = await rooms.createRoom("solo", [{ name: "S", device: D(), ip: ip(1) }], { limitMin: 2 });
+  const S = creds[0];
+  const first = (await rooms.poll(room.code, S.pid, S.token, -1, 0)).state!;
+  assert.equal(first.timer!.endsAt - first.timer!.startsAt, 120_000);
+  await setRoom(room.code, (r) => (r.round.answer = "plumb"));
+  await type(room.code, S, "cra");
+  await setRoom(room.code, (r) => (r.round.endsAt = Date.now() - 1));
+  const st = (await rooms.poll(room.code, S.pid, S.token, -1, 0)).state!;
+  assert.equal(st.round.status, "lost");
+  assert.equal(st.round.timedOut, true);
+  assert.equal(st.round.answer, "plumb");
+  await assert.rejects(rooms.act(room.code, S.pid, S.token, { type: "letter", ch: "n" }), /over/);
+  const next = await rooms.act(room.code, S.pid, S.token, { type: "next", n: st.round.n });
+  assert.equal(next.round.timedOut, false);
+  assert.equal(next.timer!.endsAt - next.timer!.startsAt, 120_000, "each round gets a fresh clock");
+});

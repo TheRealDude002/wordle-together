@@ -6,7 +6,10 @@ import AuthModal from "./AuthModal";
 import NameField from "./NameField";
 import type { PageProps } from "./Pages";
 
-export default function Match({ account, onAccount, onEnter, autoStart, notice }: PageProps & { autoStart: boolean }) {
+export default function Match({ account, onAccount, onEnter, autoStart, notice, initialKind }: PageProps & { autoStart: boolean; initialKind: "coop" | "duel" }) {
+  const [kind, setKind] = useState<"coop" | "duel">(initialKind);
+  const kindRef = useRef(kind);
+  kindRef.current = kind;
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [auth, setAuth] = useState(false);
@@ -30,7 +33,7 @@ export default function Match({ account, onAccount, onEnter, autoStart, notice }
     const step = async () => {
       if (!liveRef.current) return;
       try {
-        const r = await api<MatchResponse>("match", { name: lsGet("wt.name") || "", ticket: ticketRef.current || undefined });
+        const r = await api<MatchResponse>("match", { name: lsGet("wt.name") || "", ticket: ticketRef.current || undefined, kind: kindRef.current });
         if (!liveRef.current) return;
         if (r.status === "matched") {
           liveRef.current = false;
@@ -75,9 +78,26 @@ export default function Match({ account, onAccount, onEnter, autoStart, notice }
       <p className="lead">We pair you with another player who&apos;s looking right now. You can report or leave at any time.</p>
       {notice && <div className="notice" role="status">{notice}</div>}
       <NameField account={account} />
+      <div className="seg wide" role="radiogroup" aria-label="Match type">
+        <button type="button" role="radio" aria-checked={kind === "coop"} className={kind === "coop" ? "on" : ""} disabled={searching} onClick={() => setKind("coop")}>
+          Solve together
+        </button>
+        <button type="button" role="radio" aria-checked={kind === "duel"} className={kind === "duel" ? "on" : ""} disabled={searching} onClick={() => setKind("duel")}>
+          Race
+        </button>
+      </div>
       <ul className="plain">
-        <li>Hard mode is on: revealed hints must be reused.</li>
-        <li>Each of you gets 3 of the 6 guesses while you&apos;re both active.</li>
+        {kind === "coop" ? (
+          <>
+            <li>One shared board. Hard mode is on: revealed hints must be reused.</li>
+            <li>Each of you gets 3 of the 6 guesses while you&apos;re both active.</li>
+          </>
+        ) : (
+          <>
+            <li>Same word, separate boards, a 5 minute clock. Fewest guesses wins, then the faster finish.</li>
+            <li>Their board is blurred until you&apos;ve both finished. No voice chat.</li>
+          </>
+        )}
         <li>You need a free account, so repeat troublemakers can&apos;t return under a new name.</li>
       </ul>
       {searching ? (

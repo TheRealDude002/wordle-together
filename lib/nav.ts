@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 /** Every screen in the app. The address bar always shows where you are (#/solo, #/daily, ...), so Back and Forward work. */
-export type View = "home" | "solo" | "friends" | "match" | "daily" | "leaderboard" | "how" | "account" | "room";
+export type View = "home" | "solo" | "friends" | "versus" | "match" | "daily" | "leaderboard" | "how" | "account" | "room";
 
-const VIEWS: View[] = ["home", "solo", "friends", "match", "daily", "leaderboard", "how", "account", "room"];
+const VIEWS: View[] = ["home", "solo", "friends", "versus", "match", "daily", "leaderboard", "how", "account", "room"];
 
 export function parseHash(hash: string): View {
   const first = hash.replace(/^#\/?/, "").split(/[?/]/)[0];

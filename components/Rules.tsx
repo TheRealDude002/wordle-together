@@ -18,6 +18,19 @@ export default function Rules() {
         <li>Quick reactions are preset phrases and emoji, nothing typed.</li>
       </ul>
 
+      <h3>Racing</h3>
+      <ul>
+        <li>In a race you each get your own board for the same word, with a shared clock. It starts with a 3-2-1.</li>
+        <li>You only see how many guesses and letters your opponent has used, blurred. Boards are revealed side by side when you&apos;ve both finished or time runs out.</li>
+        <li>Fewest guesses wins. If you both need the same number, the faster finish wins. If only one of you solves it, that player wins.</li>
+        <li>There&apos;s no voice chat in a race.</li>
+      </ul>
+
+      <h3>Time attack</h3>
+      <ul>
+        <li>Solo only. Solve one word before the clock runs out. Every new word starts a fresh clock.</li>
+      </ul>
+
       <h3>Daily word</h3>
       <ul>
         <li>Everyone gets the same word each day, solo or with a partner.</li>

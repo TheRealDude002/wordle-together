@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { hasRedis } from "../../../lib/store.ts";
-import { GameError, act, createRoom, joinRoom, poll, report, cleanName, view } from "../../../lib/rooms.ts";
+import { DUEL_LIMITS_MIN, GameError, TIMED_LIMITS_MIN, act, createRoom, joinRoom, poll, report, cleanName, view } from "../../../lib/rooms.ts";
 import type { Action } from "../../../lib/rooms.ts";
 import { findMatch, cancelMatch } from "../../../lib/matchmaking.ts";
 import { hashIp, rateLimit, standing } from "../../../lib/safety.ts";
@@ -84,7 +84,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       case "leaderboard":
         return json(await getLeaderboard());
       case "create": {
-        const { room, creds } = await createRoom(body.solo ? "solo" : "friends", [{ name: displayName, device, ip, uid }], body.daily ? { daily: todayKey() } : {});
+        const mode = body.duel ? "duel" : body.solo ? "solo" : "friends";
+        const limitMin = Number(body.limitMin) || 0;
+        const allowed = mode === "duel" ? DUEL_LIMITS_MIN : mode === "solo" && !body.daily ? TIMED_LIMITS_MIN : [];
+        if (limitMin && !allowed.includes(limitMin)) throw new GameError("Pick one of the listed time limits");
+        const { room, creds } = await createRoom(mode, [{ name: displayName, device, ip, uid }], {
+          ...(body.daily && mode !== "duel" ? { daily: todayKey() } : {}),
+          limitMin: mode === "duel" ? limitMin || 5 : limitMin || undefined,
+        });
         return json({ creds: creds[0], state: view(room, creds[0].pid) });
       }
       case "join": {
@@ -93,7 +100,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
       }
       case "match": {
         if (REQUIRE_LOGIN && !account) throw new GameError("Create a free account or sign in to use quick match", 401, "login");
-        const r = await findMatch({ name: displayName, device, uid, ip, ticket: typeof body.ticket === "string" ? body.ticket : undefined });
+        const r = await findMatch({ name: displayName, device, uid, ip, ticket: typeof body.ticket === "string" ? body.ticket : undefined, kind: body.kind === "duel" ? "duel" : "coop" });
         return json(r);
       }
       case "unmatch": {

@@ -69,10 +69,14 @@ function HeroBoard() {
   );
 }
 
+const TIMED = [1, 2, 3, 5];
+const RACE = [3, 5, 10];
+
 const MODES: { view: View; title: string; text: string }[] = [
-  { view: "solo", title: "Solo", text: "Just you and the word. Play as many rounds as you like." },
+  { view: "solo", title: "Solo", text: "Just you and the word, endless or against a clock." },
   { view: "friends", title: "With a friend", text: "Make a private room, send the code, and solve it on one shared board." },
-  { view: "match", title: "Quick match", text: "Get paired with a random player. Hard mode and fair-play limits are on." },
+  { view: "versus", title: "Race a friend", text: "Same word, separate boards, one timer. Fewest guesses wins." },
+  { view: "match", title: "Quick match", text: "Get paired with a random player, to solve together or to race." },
   { view: "daily", title: "Daily word", text: "Everyone gets the same word today. Climb the leaderboard." },
 ];
 
@@ -120,17 +124,38 @@ export function Home({ account, onEnter, notice, session }: PageProps) {
 
 /* ---------------------------------------------------------------- solo */
 
+function Minutes({ options, value, onChange, label }: { options: number[]; value: number; onChange: (n: number) => void; label: string }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={value === n} className={value === n ? "on" : ""} onClick={() => onChange(n)}>
+          {n} min
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Solo({ account, onEnter, session }: PageProps) {
   const { busy, error, run } = useStart(onEnter);
+  const [mins, setMins] = useState(2);
   return (
     <Page title="Solo" lead="Play on your own. The word stays on the server until the round is over, so there's no peeking.">
       <NameField account={account} />
-      <div className="choices">
+      <div className="choices three">
         <div className="choice">
           <h2>Endless words</h2>
           <p>A fresh word after every round. Skip any word you&apos;re stuck on.</p>
           <button className="btn primary lg" disabled={busy} onClick={() => run("create", { solo: true })}>
             Start playing
+          </button>
+        </div>
+        <div className="choice">
+          <h2>Time attack</h2>
+          <p>Solve one word before the clock runs out. Every new word gets a fresh clock.</p>
+          <Minutes options={TIMED} value={mins} onChange={setMins} label="Time limit" />
+          <button className="btn primary lg" disabled={busy} onClick={() => run("create", { solo: true, limitMin: mins })}>
+            Start the clock
           </button>
         </div>
         <div className="choice">
@@ -277,6 +302,58 @@ export function Account({ account, onAccount }: PageProps) {
       <button className="btn lg" onClick={signOut}>
         Sign out
       </button>
+    </Page>
+  );
+}
+
+/* ---------------------------------------------------------------- race */
+
+export function Versus({ account, onEnter, session }: PageProps) {
+  const { busy, error, setError, run } = useStart(onEnter);
+  const [mins, setMins] = useState(5);
+  const [code, setCode] = useState("");
+  useEffect(() => {
+    const room = new URLSearchParams(window.location.search).get("room");
+    if (room) setCode(room.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5));
+  }, []);
+  const join = () => {
+    if (code.length !== 5) return setError("Enter the 5-character room code.");
+    void run("join", { code });
+  };
+  return (
+    <Page title="Race a friend" lead="You both get the same word on your own boards. Fewest guesses wins, then the faster finish. No voice chat in a race.">
+      <NameField account={account} />
+      <div className="choices">
+        <div className="choice">
+          <h2>Make a race room</h2>
+          <p>Pick how long you get. The race starts with a 3-2-1 once your friend joins.</p>
+          <Minutes options={RACE} value={mins} onChange={setMins} label="Time limit" />
+          <button className="btn primary lg" disabled={busy} onClick={() => run("create", { duel: true, limitMin: mins })}>
+            Create race
+          </button>
+        </div>
+        <div className="choice">
+          <h2>Join with a code</h2>
+          <p>Ask your friend for their 5-character code.</p>
+          <div className="field">
+            <input
+              className="input code"
+              value={code}
+              maxLength={5}
+              placeholder="ABCDE"
+              aria-label="Room code"
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+              onKeyDown={(e) => e.key === "Enter" && join()}
+            />
+            <button className="btn lg" disabled={busy} onClick={join}>
+              Join room
+            </button>
+          </div>
+        </div>
+      </div>
+      <Err text={error} />
+      <p className="hint">Want a random opponent? Use <a href={hrefFor("match")}>Quick match</a> and choose Race.</p>
+      {session && <p className="hint">You still have a game open. <a href={hrefFor("room")}>Go back to it</a> before starting another.</p>}
     </Page>
   );
 }

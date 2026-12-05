@@ -6,7 +6,7 @@ import { keyboardStates } from "../lib/game";
 import { Voice } from "../lib/voice";
 import type { VoiceStatus } from "../lib/voice";
 import { REACTIONS } from "../lib/types";
-import type { Creds, PollResponse, PublicState } from "../lib/types";
+import type { AccountInfo, Creds, PollResponse, PublicState } from "../lib/types";
 import Board from "./Board";
 import Keyboard from "./Keyboard";
 import Leaderboard from "./Leaderboard";
@@ -14,6 +14,7 @@ import Modal from "./Modal";
 import { IconBack, IconChart, IconCopy, IconFlag, IconGear, IconHelp, IconLeave, IconMic, IconPlus, IconSpeaker } from "./Icons";
 import DuelStage, { fmtClock } from "./DuelStage";
 import Rules from "./Rules";
+import StatsView from "./StatsView";
 
 type ModalKind = null | "help" | "stats" | "settings" | "report" | "leave" | "skip" | "lb";
 type ActionBody = Record<string, unknown>;
@@ -35,6 +36,14 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   const [toast, setToast] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
   const [modal, setModal] = useState<ModalKind>(null);
+  const [me, setMe] = useState<AccountInfo | null>(null);
+  // account-wide stats for the stats popup (fresh each time it opens)
+  useEffect(() => {
+    if (modal !== "stats") return;
+    api<{ account: AccountInfo | null }>("me")
+      .then((r) => setMe(r.account))
+      .catch(() => {});
+  }, [modal]);
   const [showEnd, setShowEnd] = useState(false);
   // true once this round's end popup has appeared; after it's closed we show the "after" bar
   const [endReady, setEndReady] = useState(false);
@@ -773,13 +782,24 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
 
       {modal === "stats" && (
         <Modal title="Statistics" onClose={() => setModal(null)}>
-          <div className="stats">
-            <div><b>{pub.stats.played}</b><span>Played</span></div>
-            <div><b>{winRate}</b><span>Win %</span></div>
-            <div><b>{pub.stats.streak}</b><span>Streak</span></div>
-            <div><b>{pub.stats.best}</b><span>Best</span></div>
-          </div>
-          <p style={{ textAlign: "center", color: "var(--muted)" }}>Stats cover this game only. Your daily streak lives on your account page.</p>
+          {me ? (
+            <>
+              <StatsView account={me} compact />
+              <p className="avgline">
+                This game: {pub.stats.played} played, {winRate}% won. <a href="#/account" onClick={() => setModal(null)}>All your stats</a>
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="stats">
+                <div><b>{pub.stats.played}</b><span>Played</span></div>
+                <div><b>{winRate}</b><span>Win %</span></div>
+                <div><b>{pub.stats.streak}</b><span>Streak</span></div>
+                <div><b>{pub.stats.best}</b><span>Best</span></div>
+              </div>
+              <p style={{ textAlign: "center", color: "var(--muted)" }}>These cover this game only. Sign in to keep stats across games, with a guess chart and a skill score.</p>
+            </>
+          )}
         </Modal>
       )}
 

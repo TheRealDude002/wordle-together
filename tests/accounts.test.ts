@@ -17,6 +17,26 @@ const IP = (i: number) => safety.hashIp("9.9.9." + i);
 const D = () => "ad" + ++n;
 const PW = "correct horse battery";
 
+const words = await import("../lib/words.ts");
+/** A guess that shares a letter with the answer, so a 2-guess solve doesn't look pre-solved. */
+function opener(ans: string): string {
+  for (let i = 0; i < words.answerCount; i++) {
+    const w = words.answerAt(i);
+    if (w !== ans && [...w].some((c) => ans.includes(c))) return w;
+  }
+  throw new Error("no opener");
+}
+async function guessWord(code: string, c: { pid: string; token: string }, w: string) {
+  const r = (await store.get<Room>("room:" + code))!;
+  r.players.forEach((p) => (p.lastSubmit = 0)); // skip the submit cooldown
+  await store.set("room:" + code, r, 3600);
+  for (const ch of w) await rooms.act(code, c.pid, c.token, { type: "letter", ch });
+  return rooms.act(code, c.pid, c.token, { type: "submit" });
+}
+/** recordRoundEnd with sensible defaults for the fields a test doesn't care about. */
+const rec = (o: { daily: string | null; won: boolean; guesses: number; players: { uid?: string }[]; rows?: { result: string; by?: string }[]; mode?: string }) =>
+  daily.recordRoundEnd({ code: "T", ms: 1000, mode: (o.mode ?? (o.daily ? "daily" : "solo")) as "daily", solved: o.won, rows: o.rows ?? [{ result: "yb-bb", by: o.players[0].uid }], ...o });
+
 async function mkAccount() {
   const { account } = await accounts.register(uname(), PW, IP(Math.floor(Math.random() * 1e6)));
   return account;
@@ -86,6 +106,7 @@ test("daily room: fixed answer, no skipping, ranked result + stats + leaderboard
   await assert.rejects(rooms.act(room.code, creds[0].pid, creds[0].token, { type: "next", force: true }), /Come back tomorrow/);
 
   const ans = daily.dailyWord(date);
+  await guessWord(room.code, creds[0], opener(ans));
   for (const ch of ans.slice(0, 2)) await rooms.act(room.code, creds[0].pid, creds[0].token, { type: "letter", ch });
   for (const ch of ans.slice(2)) await rooms.act(room.code, b.pid, b.token, { type: "letter", ch });
   const st = await rooms.act(room.code, b.pid, b.token, { type: "submit" });
@@ -97,7 +118,7 @@ test("daily room: fixed answer, no skipping, ranked result + stats + leaderboard
   assert.equal(s1.dailyWins, 1); assert.equal(s1.dailyStreak, 1);
   const lb = await daily.getLeaderboard(date);
   const mine = lb.today.find((e) => e.names.includes(a1.username));
-  assert.ok(mine && mine.names.includes(a2.username) && mine.won && mine.guesses === 1);
+  assert.ok(mine && mine.names.includes(a2.username) && mine.won && mine.guesses === 2);
   assert.ok(lb.allTime.some((e) => e.username === a1.username));
 
   // replaying the same daily word in a new room is NOT ranked again (they already know the answer)
@@ -113,14 +134,14 @@ test("daily room: fixed answer, no skipping, ranked result + stats + leaderboard
 test("daily with a guest is unranked", async () => {
   const date = "2031-05-05";
   const a = await mkAccount();
-  const r = await daily.recordRoundEnd({ code: "ZZZZZ", daily: date, won: true, guesses: 3, ms: 1000, players: [{ uid: a.id }, {}] });
+  const r = await rec({ daily: date, won: true, guesses: 3, players: [{ uid: a.id }, {}] });
   assert.equal(r.ranked, false);
   assert.equal((await daily.getLeaderboard(date)).today.length, 0);
 });
 
 test("daily streak: consecutive days grow, a gap or loss resets", async () => {
   const a = await mkAccount();
-  const end = (date: string, won: boolean) => daily.recordRoundEnd({ code: "S", daily: date, won, guesses: 4, ms: 1, players: [{ uid: a.id }] });
+  const end = (date: string, won: boolean) => rec({ daily: date, won, guesses: 4, players: [{ uid: a.id }] });
   await end("2032-03-01", true);
   await end("2032-03-02", true);
   await end("2032-03-03", true);
@@ -197,11 +218,88 @@ test("solo daily: ranked on its own, leaderboard shows one name", async () => {
   const a = await mkAccount();
   const { room, creds } = await rooms.createRoom("solo", [{ name: a.username, device: D(), ip: IP(80), uid: a.id }], { daily: date });
   const ans = daily.dailyWord(date);
-  for (const ch of ans) await rooms.act(room.code, creds[0].pid, creds[0].token, { type: "letter", ch });
-  const st = await rooms.act(room.code, creds[0].pid, creds[0].token, { type: "submit" });
+  await guessWord(room.code, creds[0], opener(ans));
+  const st = await guessWord(room.code, creds[0], ans);
   assert.equal(st.round.status, "won");
   const lb = await daily.getLeaderboard(date);
   const mine = lb.today.find((e) => e.names.length === 1 && e.names[0] === a.username);
   assert.ok(mine, "solo daily result is ranked");
   assert.equal((await accounts.getAccount(a.id))!.stats.dailyStreak, 1);
+});
+
+// ---------------------------------------------------------------- stats, skill board, anti-cheat
+test("stats: guess chart, streaks and per-mode counts", async () => {
+  const a = await mkAccount();
+  await rec({ daily: null, won: true, guesses: 3, players: [{ uid: a.id }] });
+  await rec({ daily: null, won: true, guesses: 3, players: [{ uid: a.id }] });
+  await rec({ daily: null, won: false, guesses: 6, players: [{ uid: a.id }], mode: "friends" });
+  await rec({ daily: null, won: true, guesses: 4, players: [{ uid: a.id }], mode: "friends" });
+  const s = (await accounts.getAccount(a.id))!.stats;
+  assert.deepEqual(s.dist, [0, 0, 2, 1, 0, 0]);
+  assert.equal(s.streak, 1);
+  assert.equal(s.bestStreak, 2);
+  assert.deepEqual(s.modes.solo, { played: 2, won: 2 });
+  assert.deepEqual(s.modes.friends, { played: 2, won: 1 });
+  // older accounts without the new fields still load
+  const pub = accounts.publicAccount({ ...(await accounts.getAccount(a.id))!, stats: { played: 1 } as never });
+  assert.equal(pub.stats.dist.length, 6);
+  assert.equal(pub.stats.modes.duel.played, 0);
+});
+
+test("skill board: average of recent ranked dailies, needs 5, a miss counts as 7", async () => {
+  const good = await mkAccount(), grinder = await mkAccount();
+  for (let d = 1; d <= 5; d++) await rec({ daily: `2033-01-0${d}`, won: true, guesses: 3, players: [{ uid: good.id }] });
+  for (let d = 1; d <= 4; d++) await rec({ daily: `2033-01-0${d}`, won: true, guesses: 2, players: [{ uid: grinder.id }] });
+  let lb = await daily.getLeaderboard("2033-01-05");
+  assert.ok(lb.skill.some((e) => e.username === good.username && e.avg === 3 && e.n === 5));
+  assert.ok(!lb.skill.some((e) => e.username === grinder.username), "4 dailies isn't enough yet");
+  await rec({ daily: "2033-01-05", won: false, guesses: 6, players: [{ uid: grinder.id }] });
+  lb = await daily.getLeaderboard("2033-01-05");
+  const g = lb.skill.find((e) => e.username === grinder.username)!;
+  assert.equal(g.avg, 3); // (2*4 + 7) / 5
+  assert.equal(g.solved, 4);
+  // replaying a daily you've already done doesn't change your average
+  await rec({ daily: "2033-01-05", won: true, guesses: 1, players: [{ uid: grinder.id }] });
+  assert.equal((await daily.getLeaderboard("2033-01-05")).skill.find((e) => e.username === grinder.username)!.avg, 3);
+});
+
+test("anti-cheat: what counts as a pre-solved daily", () => {
+  const by = "u1";
+  assert.equal(daily.suspicious({ solved: true, guesses: 1, rows: [{ result: "ggggg", by }] })?.kind, "first-guess");
+  assert.equal(daily.suspicious({ solved: true, guesses: 2, rows: [{ result: "bbbbb", by: "u2" }, { result: "ggggg", by }] })?.uid, by);
+  assert.equal(daily.suspicious({ solved: true, guesses: 2, rows: [{ result: "bybbb", by }, { result: "ggggg", by }] }), null, "a hint first is fine");
+  assert.equal(daily.suspicious({ solved: true, guesses: 3, rows: [{ result: "bbbbb", by }, { result: "bbbbb", by }, { result: "ggggg", by }] }), null);
+  assert.equal(daily.suspicious({ solved: false, guesses: 1, rows: [{ result: "bbbbb", by }] }), null);
+});
+
+test("anti-cheat: a strike isn't ranked, three strikes ban you from every leaderboard", async () => {
+  const a = await mkAccount();
+  const blind = (date: string) =>
+    rec({ daily: date, won: true, guesses: 2, players: [{ uid: a.id }], rows: [{ result: "bbbbb", by: a.id }, { result: "ggggg", by: a.id }] });
+  const today = new Date();
+  const day = (k: number) => new Date(today.getTime() - k * 86400000).toISOString().slice(0, 10);
+  // some honest dailies first, so they're on the boards
+  for (let k = 10; k >= 5; k--) await rec({ daily: day(k), won: true, guesses: 4, players: [{ uid: a.id }] });
+  assert.ok((await daily.getLeaderboard(day(5))).skill.some((e) => e.username === a.username));
+
+  let r = await blind(day(3));
+  assert.equal(r.ranked, false);
+  assert.equal(r.strike, a.id);
+  assert.ok(!(await daily.getLeaderboard(day(3))).today.some((e) => e.names.includes(a.username)), "the struck result isn't on today's board");
+  let pub = accounts.publicAccount((await accounts.getAccount(a.id))!);
+  assert.deepEqual(pub.ranked, { strikes: 1, banned: false });
+  assert.equal(pub.stats.dailyWins, 7, "personal stats still count it");
+
+  await rec({ daily: day(2), won: true, guesses: 1, players: [{ uid: a.id }], rows: [{ result: "ggggg", by: a.id }] });
+  r = await blind(day(1));
+  pub = accounts.publicAccount((await accounts.getAccount(a.id))!);
+  assert.deepEqual(pub.ranked, { strikes: 3, banned: true });
+  const lb = await daily.getLeaderboard(day(1));
+  assert.ok(!lb.skill.some((e) => e.username === a.username), "off the skill board");
+  assert.ok(!lb.allTime.some((e) => e.username === a.username), "off the wins board");
+
+  // banned players can still play, but nothing is ranked
+  r = await rec({ daily: day(0), won: true, guesses: 4, players: [{ uid: a.id }] });
+  assert.equal(r.ranked, false);
+  assert.ok(!(await daily.getLeaderboard(day(0))).today.some((e) => e.names.includes(a.username)));
 });

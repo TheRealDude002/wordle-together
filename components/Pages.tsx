@@ -1,4 +1,5 @@
 "use client";
+import StatsView from "./StatsView";
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { api } from "../lib/client";
@@ -246,7 +247,7 @@ export function Daily({ account, onEnter }: PageProps) {
 
 export function LeaderboardPage() {
   return (
-    <Page title="Leaderboard" lead="Fewest guesses wins, then fastest time. Only first tries at the daily word are ranked." wide>
+    <Page title="Leaderboard" lead="Only your first try at each daily word is ranked, so replaying or grinding endless words won't move you up." wide>
       <Leaderboard />
     </Page>
   );
@@ -288,17 +289,9 @@ export function Account({ account, onAccount }: PageProps) {
       </Page>
     );
   }
-  const s = account.stats;
-  const rate = s.played ? Math.round((s.won / s.played) * 100) : 0;
   return (
     <Page title={account.username}>
-      <dl className="facts">
-        <div><dt>Daily streak</dt><dd>{s.dailyStreak}</dd></div>
-        <div><dt>Best daily streak</dt><dd>{s.bestDailyStreak}</dd></div>
-        <div><dt>Daily words solved</dt><dd>{s.dailyWins}</dd></div>
-        <div><dt>Rounds played</dt><dd>{s.played}</dd></div>
-        <div><dt>Rounds won</dt><dd>{s.won} <small>({rate}%)</small></dd></div>
-      </dl>
+      <StatsView account={account} />
       <button className="btn lg" onClick={signOut}>
         Sign out
       </button>

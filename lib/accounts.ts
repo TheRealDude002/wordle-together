@@ -9,14 +9,26 @@ import { rateLimit } from "./safety.ts";
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: string, len: number) => Promise<Buffer>;
 
+export type StatMode = "solo" | "friends" | "random" | "duel" | "daily";
 export interface AccountStats {
-  played: number; // co-op rounds finished while signed in
+  played: number; // rounds finished while signed in (every mode)
   won: number;
   dailyPlayed: number;
   dailyWins: number;
   dailyStreak: number;
   bestDailyStreak: number;
   lastDaily: string | null; // YYYY-MM-DD
+  // added later; filled in by fillStats() for older accounts
+  dist: number[]; // words solved in 1..6 guesses (every mode, race boards included)
+  streak: number; // words solved in a row
+  bestStreak: number;
+  modes: Record<StatMode, { played: number; won: number }>; // "won" in a race means winning the race
+  dailyScores: number[]; // last 30 ranked daily results: guesses used, 7 for a miss (skill leaderboard)
+}
+/** Daily results that look like the word was known in advance (see daily.ts). */
+export interface Strike {
+  date: string; // daily word date
+  kind: "first-guess" | "blind-second";
 }
 export interface Account {
   id: string;
@@ -25,14 +37,36 @@ export interface Account {
   hash: string;
   created: number;
   stats: AccountStats;
+  strikes?: Strike[];
+  bannedAt?: number | null; // banned from ranked play (leaderboards)
 }
 export interface PublicAccount {
   id: string;
   username: string;
   stats: AccountStats;
+  ranked: { strikes: number; banned: boolean };
 }
 
-const emptyStats = (): AccountStats => ({ played: 0, won: 0, dailyPlayed: 0, dailyWins: 0, dailyStreak: 0, bestDailyStreak: 0, lastDaily: null });
+const MODES: StatMode[] = ["solo", "friends", "random", "duel", "daily"];
+export function fillStats(s: Partial<AccountStats>): AccountStats {
+  const modes = { ...(s.modes ?? {}) } as AccountStats["modes"];
+  for (const m of MODES) modes[m] = modes[m] ?? { played: 0, won: 0 };
+  return {
+    played: s.played ?? 0,
+    won: s.won ?? 0,
+    dailyPlayed: s.dailyPlayed ?? 0,
+    dailyWins: s.dailyWins ?? 0,
+    dailyStreak: s.dailyStreak ?? 0,
+    bestDailyStreak: s.bestDailyStreak ?? 0,
+    lastDaily: s.lastDaily ?? null,
+    dist: s.dist?.length === 6 ? s.dist : [0, 0, 0, 0, 0, 0],
+    streak: s.streak ?? 0,
+    bestStreak: s.bestStreak ?? 0,
+    modes,
+    dailyScores: s.dailyScores ?? [],
+  };
+}
+const emptyStats = (): AccountStats => fillStats({});
 const TEN_YEARS_MS = 10 * 365 * 86400 * 1000;
 const SESSION_MS = 30 * 86400 * 1000;
 export const COOKIE_NAME = "wt_session";
@@ -86,7 +120,12 @@ export function readCookie(header: string | null, name: string): string | null {
 }
 
 // ---- accounts ---------------------------------------------------------------------------------
-export const publicAccount = (a: Account): PublicAccount => ({ id: a.id, username: a.username, stats: a.stats });
+export const publicAccount = (a: Account): PublicAccount => ({
+  id: a.id,
+  username: a.username,
+  stats: fillStats(a.stats),
+  ranked: { strikes: a.strikes?.length ?? 0, banned: !!a.bannedAt },
+});
 
 export async function getAccount(id: string): Promise<Account | null> {
   return store.get<Account>(akey(id));
@@ -127,6 +166,7 @@ export async function updateAccount(uid: string, fn: (a: Account) => void): Prom
   return withLock(akey(uid), async () => {
     const a = await store.get<Account>(akey(uid));
     if (!a) return null;
+    a.stats = fillStats(a.stats);
     fn(a);
     await store.set(akey(uid), a);
     return a;

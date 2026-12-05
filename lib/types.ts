@@ -132,11 +132,18 @@ export interface AccountInfo {
     dailyStreak: number;
     bestDailyStreak: number;
     lastDaily: string | null;
+    dist: number[]; // words solved in 1..6 guesses
+    streak: number;
+    bestStreak: number;
+    modes: Record<"solo" | "friends" | "random" | "duel" | "daily", { played: number; won: number }>;
+    dailyScores: number[];
   };
+  ranked: { strikes: number; banned: boolean };
 }
 
 export interface BoardEntry {
   names: string[];
+  uids?: string[]; // server only: lets a ban remove the entry
   guesses: number;
   won: boolean;
   ms: number;
@@ -145,6 +152,8 @@ export interface Leaderboard {
   date: string;
   today: BoardEntry[];
   allTime: { username: string; dailyWins: number; bestStreak: number }[];
+  skill: { username: string; avg: number; n: number; solved: number }[]; // best average guesses on recent dailies
+  skillMin: number; // dailies needed to appear on the skill board
 }
 
 /** Shown in the rules text; the server enforces the real value in rooms.ts. */

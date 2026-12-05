@@ -405,3 +405,26 @@ h1, h2, h3 { font-family: var(--slab); line-height: 1.15; margin: 0; }
   .app.wide .roombar { justify-content: flex-end; padding-bottom: 6px; margin-bottom: 4px; }
   .app.wide .gamebar { padding-bottom: 4px; }
 }
+
+/* ---------- account stats (mobile-first) ---------- */
+.statsview { max-width: 520px; margin: 0 0 24px; }
+.statsview h3 { font-size: 15px; margin: 22px 0 10px; color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; }
+.statsview.compact h3 { margin-top: 16px; }
+.dist { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.dist li { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; }
+.dist .n { width: 14px; font-weight: 700; text-align: center; }
+.dist .bar { display: block; min-width: 26px; padding: 3px 8px; text-align: right; font-weight: 700; font-size: 14px; border-radius: 5px; background: var(--absent); color: var(--on-state); box-sizing: border-box; }
+.dist .bar[data-on] { background: var(--correct); }
+.avgline { color: var(--muted); font-size: 13.5px; margin: 8px 0 0; text-align: center; }
+.minifacts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 0; }
+.minifacts div { background: var(--sheet); border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.minifacts dt { color: var(--muted); font-size: 13px; }
+.minifacts dd { margin: 2px 0 0; font-family: var(--slab); font-size: 24px; font-weight: 800; }
+.minifacts dd small { font-family: var(--sans); font-size: 14px; font-weight: 500; color: var(--muted); }
+@media (min-width: 600px) { .minifacts { grid-template-columns: repeat(4, 1fr); } }
+.modes-t { width: 100%; border-collapse: collapse; font-size: 15px; }
+.modes-t th, .modes-t td { padding: 9px 6px; border-bottom: 1.5px solid var(--line); text-align: right; }
+.modes-t th:first-child, .modes-t td:first-child { text-align: left; }
+.modes-t th { color: var(--muted); font-weight: 600; font-size: 13px; }
+.banbox, .strikebox { border-radius: 12px; padding: 12px 14px; font-size: 14px; margin: 0 0 14px; border: 1.5px solid var(--present); background: color-mix(in srgb, var(--present) 12%, var(--sheet)); }
+.banbox { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--sheet)); }

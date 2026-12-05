@@ -378,8 +378,20 @@ function ensurePlaying(room: Room, p: Player, now: number) {
 }
 
 // ---- clocks and race results --------------------------------------------------------------
-function endFor(room: Room, uids: (string | undefined)[], won: boolean, guesses: number, ms: number): RoundEnd {
-  return { code: room.code, daily: room.daily, won, guesses, ms, players: uids.map((uid) => ({ uid })) };
+function endFor(room: Room, uids: (string | undefined)[], won: boolean, guesses: number, ms: number, solved = won, board?: DBoard): RoundEnd {
+  const uidOf = (pid: string) => room.players.find((x) => x.pid === pid)?.uid;
+  const src = board ? board.guesses : room.round.guesses;
+  return {
+    code: room.code,
+    daily: room.daily,
+    mode: room.daily ? "daily" : room.mode,
+    won,
+    solved,
+    guesses,
+    ms,
+    players: uids.map((uid) => ({ uid })),
+    rows: src.map((g) => ({ result: g.result, by: uidOf(g.by) })),
+  };
 }
 
 /** Both boards are finished (solved, failed or out of time): fix the result. */
@@ -409,7 +421,9 @@ function duelFinish(room: Room): RoundEnd[] {
   r.result = { winner, reason };
   room.duelWins = room.duelWins ?? {};
   if (winner) room.duelWins[winner] = (room.duelWins[winner] || 0) + 1;
-  return room.players.map((p) => endFor(room, [p.uid], p.pid === winner, p.board!.guesses.length, (p.board!.doneAt ?? r.endsAt ?? Date.now()) - r.startedAt));
+  return room.players.map((p) =>
+    endFor(room, [p.uid], p.pid === winner, p.board!.guesses.length, (p.board!.doneAt ?? r.endsAt ?? Date.now()) - r.startedAt, p.board!.status === "won", p.board!)
+  );
 }
 
 /** Apply the clock: unfinished boards time out, and a timed solo round is lost. Mutates the room. */

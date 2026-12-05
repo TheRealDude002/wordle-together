@@ -392,6 +392,11 @@ h1, h2, h3 { font-family: var(--slab); line-height: 1.15; margin: 0; }
 .sidebyside figcaption small { color: var(--muted); font-size: 14px; }
 .sidebyside .board { gap: 5px; }
 .sidebyside .row { gap: 5px; }
+.sharepanel { display: grid; justify-items: center; gap: 10px; margin: 16px auto 4px; max-width: 34ch; }
+.sharepanel p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.sharepanel .btn { width: 100%; }
+.sharebtn { align-self: center; margin: 0 0 10px; }
+@media (min-width: 600px) { .sharepanel .btn { width: auto; } }
 .duel-result .score { color: var(--muted); margin: 6px 0 14px; }
 .duel-result .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 @media (max-width: 899px) {

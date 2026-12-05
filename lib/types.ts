@@ -57,7 +57,9 @@ export interface Timer {
 export type BoardStatus = "playing" | "won" | "lost" | "timeout";
 
 export interface DuelBoard {
-  guesses: PublicGuess[];
+  guesses: PublicGuess[]; // empty when hidden
+  count: number; // rows used, always known
+  hidden: boolean; // the opponent's board stays private unless you both shared
   status: BoardStatus;
   ms: number | null; // time taken to finish, null if unfinished
 }
@@ -71,6 +73,7 @@ export interface DuelView {
   over: boolean;
   opp: null | { pid: string; name: string; guesses: number; draftLen: number; finished: boolean };
   wins: Record<string, number>;
+  share: { me: boolean; opp: boolean }; // who has chosen to show their board this round
   result?: {
     winner: string | null; // pid, or null for a draw
     reason: "only-solver" | "fewer-guesses" | "faster" | "nobody" | "tie";

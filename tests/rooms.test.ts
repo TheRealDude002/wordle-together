@@ -323,7 +323,7 @@ test("race: boards are private, the opponent only sees progress, never letters o
   assert.equal(a.round.draft.length, 2);
 });
 
-test("race: one solves, the other fails -> solver wins and both boards are revealed", async () => {
+test("race: one solves, the other fails -> solver wins", async () => {
   const { code, A, B } = await startedDuel("plumb");
   const won = await guess(code, A, "plumb");
   assert.equal(won.round.status, "won");
@@ -336,9 +336,39 @@ test("race: one solves, the other fails -> solver wins and both boards are revea
   assert.equal(st.duel!.result!.winner, A.pid);
   assert.equal(st.duel!.result!.reason, "only-solver");
   assert.equal(st.round.answer, "plumb");
-  assert.equal(st.duel!.result!.boards[A.pid].guesses.length, 1);
-  assert.equal(st.duel!.result!.boards[B.pid].guesses.length, 6);
+  assert.equal(st.duel!.result!.boards[A.pid].count, 1);
+  assert.equal(st.duel!.result!.boards[B.pid].guesses.length, 6, "your own board is always visible");
   assert.equal(st.duel!.wins[A.pid], 1);
+});
+
+test("race: boards are swapped only when both players choose to share", async () => {
+  const { code, A, B } = await startedDuel("plumb");
+  await assert.rejects(rooms.act(code, B.pid, B.token, { type: "share" }), /Finish your board first/);
+  await guess(code, A, "plumb");
+  await rooms.act(code, A.pid, A.token, { type: "share" }); // A shares while B is still racing
+  for (const w of ["crane", "slate", "trout", "wound", "pious", "fishy"]) await guess(code, B, w);
+  const view = async (c: { pid: string; token: string }) => (await rooms.poll(code, c.pid, c.token, -1, 0)).state!;
+
+  // only A shared: neither sees the other's letters
+  let a = await view(A);
+  let b = await view(B);
+  assert.equal(a.duel!.result!.boards[B.pid].hidden, true);
+  assert.equal(a.duel!.result!.boards[B.pid].guesses.length, 0);
+  assert.equal(a.duel!.result!.boards[B.pid].count, 6);
+  assert.equal(b.duel!.result!.boards[A.pid].hidden, true);
+  assert.ok(!JSON.stringify(a.duel).includes("fishy"), "B's words never reach A");
+  assert.deepEqual(b.duel!.share, { me: false, opp: true });
+
+  // both shared: both boards are visible to both
+  await rooms.act(code, B.pid, B.token, { type: "share" });
+  a = await view(A);
+  b = await view(B);
+  assert.equal(a.duel!.result!.boards[B.pid].guesses[5].word, "fishy");
+  assert.equal(b.duel!.result!.boards[A.pid].guesses[0].word, "plumb");
+
+  // a rematch starts private again
+  await rooms.act(code, A.pid, A.token, { type: "next", n: a.round.n });
+  assert.deepEqual((await view(A)).duel!.share, { me: false, opp: false });
 });
 
 test("race: both solve -> fewer guesses wins, then the faster finish", async () => {

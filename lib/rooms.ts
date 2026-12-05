@@ -45,6 +45,7 @@ interface DBoard {
   draft: string;
   status: "playing" | "won" | "lost" | "timeout";
   doneAt: number | null;
+  shared?: boolean; // chose to show this board to the opponent after finishing (only revealed if both share)
 }
 interface Guess {
   word: string;
@@ -255,6 +256,8 @@ export function view(room: Room, pid: string): PublicState {
         timedOut: !!r.timedOut,
       };
   const foe = duel ? room.players.find((x) => x.pid !== pid) : undefined;
+  // boards are swapped only when both players chose to share; your own is always yours to see
+  const mutual = !!(mine?.shared && foe?.board?.shared);
   const duelView: DuelView | null = duel
     ? {
         matchmade: !!room.matchmade,
@@ -263,6 +266,7 @@ export function view(room: Room, pid: string): PublicState {
           ? { pid: foe.pid, name: foe.name, guesses: foe.board?.guesses.length ?? 0, draftLen: foe.board?.draft.length ?? 0, finished: !!foe.board && foe.board.status !== "playing" }
           : null,
         wins: room.duelWins ?? {},
+        share: { me: !!mine?.shared, opp: !!foe?.board?.shared },
         result:
           settled && r.result
             ? {
@@ -272,7 +276,9 @@ export function view(room: Room, pid: string): PublicState {
                   room.players.map((x) => [
                     x.pid,
                     {
-                      guesses: (x.board?.guesses ?? []).map((g) => ({ word: g.word, result: g.result, by: g.by })),
+                      guesses: x.pid === pid || mutual ? (x.board?.guesses ?? []).map((g) => ({ word: g.word, result: g.result, by: g.by })) : [],
+                      count: x.board?.guesses.length ?? 0,
+                      hidden: !(x.pid === pid || mutual),
                       status: x.board?.status ?? "lost",
                       ms: x.board?.doneAt ? x.board.doneAt - r.startedAt : null,
                     },
@@ -350,6 +356,7 @@ export type Action =
   | { type: "hard"; on: boolean }
   | { type: "voice"; on: boolean }
   | { type: "react"; e: string }
+  | { type: "share" }
   | { type: "signal"; kind: string; data: unknown }
   | { type: "leave" };
 
@@ -571,6 +578,12 @@ function apply(room: Room, p: Player, a: Action, validated: string | undefined, 
       if (room.mode === "duel" && !r.settled && r.startedAt && now >= r.startedAt) throw new GameError("Change it between rounds");
       if (r.guesses.length > 0 && r.status === "playing") throw new GameError("Change it between rounds");
       room.hard = !!a.on;
+      return;
+    }
+    case "share": {
+      if (room.mode !== "duel") throw new GameError("Sharing boards is only for races");
+      if (!p.board || (p.board.status === "playing" && !r.settled)) throw new GameError("Finish your board first");
+      p.board.shared = true; // one-way: once both have shared, the boards have been seen
       return;
     }
     case "react": {

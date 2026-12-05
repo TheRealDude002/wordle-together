@@ -668,6 +668,7 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
           keyboard={<Keyboard states={kb} onKey={press} disabled={locked || counting || myDone} />}
           onRematch={() => send({ type: "next", n: round.n })}
           onHome={onHome}
+          onShare={() => send({ type: "share" })}
         />
       ) : (
         <>

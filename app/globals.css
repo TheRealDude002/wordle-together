@@ -259,6 +259,14 @@ h1, h2, h3 { font-family: var(--slab); line-height: 1.15; margin: 0; }
 /* ---------- keyboard ---------- */
 .keyboard { margin-top: auto; display: grid; gap: 7px; padding-top: 4px; }
 .keyboard.locked { opacity: 0.45; }
+
+/* shown in place of the keyboard once a round is over and its popup is closed (mobile-first: full-width, thumb zone) */
+.afterbar { margin-top: auto; display: grid; gap: 8px; padding: 4px 0 max(4px, env(safe-area-inset-bottom)); }
+.afterbar p { margin: 0 0 2px; text-align: center; color: var(--muted); font-size: 15px; }
+.afterbar p b { color: var(--text); font-family: var(--slab); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.afterbar .btn { width: 100%; }
+.afterbar .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (min-width: 600px) { .afterbar { width: 100%; max-width: 420px; margin-left: auto; margin-right: auto; } }
 .krow { display: flex; gap: 6px; justify-content: center; }
 .key {
   flex: 1; min-width: 0; height: clamp(46px, 7.4dvh, 58px); border: 0; border-radius: 8px; background: var(--key); color: var(--key-text);

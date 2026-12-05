@@ -36,6 +36,9 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   const [shake, setShake] = useState(0);
   const [modal, setModal] = useState<ModalKind>(null);
   const [showEnd, setShowEnd] = useState(false);
+  // true once this round's end popup has appeared; after it's closed we show the "after" bar
+  const [endReady, setEndReady] = useState(false);
+  const afterBarRef = useRef(false);
   const [voice, setVoice] = useState<VoiceStatus>("off");
   const [micMuted, setMicMuted] = useState(false);
   const [partnerMuted, setPartnerMuted] = useState(false);
@@ -250,9 +253,13 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
     if (!roundStatus) return;
     if (roundStatus === "playing") {
       setShowEnd(false);
+      setEndReady(false);
       return;
     }
-    const t = setTimeout(() => setShowEnd(true), animFrom.current === null ? 0 : 1500);
+    const t = setTimeout(() => {
+      setShowEnd(true);
+      setEndReady(true);
+    }, animFrom.current === null ? 0 : 1500);
     return () => clearTimeout(t);
   }, [roundN, roundStatus]);
 
@@ -346,13 +353,15 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
       if (e.key === "Enter") {
         if (t && t.tagName === "BUTTON") return; // let focused buttons activate normally
         e.preventDefault();
+        const p = pubRef.current;
+        if (afterBarRef.current && p && !p.daily) return send({ type: "next", n: p.round.n });
         press("ENTER");
       } else if (e.key === "Backspace") press("BACK");
       else if (/^[a-zA-Z]$/.test(e.key)) press(e.key);
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  }, [press]);
+  }, [press, send]);
 
   // ---------- voice ----------
   const myP = pub?.players.find((p) => p.pid === pub.me);
@@ -469,6 +478,8 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
   const round = pub.round;
   const won = round.status === "won";
   const over = pub.duel ? pub.duel.over : round.status !== "playing";
+  const afterBar = !pub.closed && !pub.duel && over && endReady && !showEnd;
+  afterBarRef.current = afterBar;
   const isHost = pub.hostPid === pub.me;
   const winRate = pub.stats.played ? Math.round((pub.stats.won / pub.stats.played) * 100) : 0;
   const voiceLabel: Record<VoiceStatus, string> = {
@@ -664,7 +675,32 @@ export default function Game({ session, settings, onSettings, onExit, onHome }: 
             <Board guesses={round.guesses} draft={round.draft} status={round.status} players={pub.players} shake={shake} animateFrom={animFrom.current ?? 99} />
             {waitingPanel}
           </div>
-          <Keyboard states={kb} onKey={press} disabled={locked || (!!pub.timer && round.status === "playing" && pub.timer.endsAt > 0 && nowMs >= pub.timer.endsAt)} />
+          {afterBar ? (
+            <div className="afterbar" role="region" aria-label="Round finished">
+              <p>
+                {won ? "Solved" : "The word was"} <b>{round.answer}</b>
+              </p>
+              {pub.daily ? (
+                <button className="btn primary lg" onClick={() => setModal("lb")}>
+                  Leaderboard
+                </button>
+              ) : (
+                <button className="btn primary lg" onClick={() => send({ type: "next", n: round.n })}>
+                  Next word
+                </button>
+              )}
+              <div className="row">
+                <button className="btn lg" onClick={() => setShowEnd(true)}>
+                  Results
+                </button>
+                <button className="btn lg" onClick={onHome}>
+                  Home
+                </button>
+              </div>
+            </div>
+          ) : (
+            <Keyboard states={kb} onKey={press} disabled={locked || (!!pub.timer && round.status === "playing" && pub.timer.endsAt > 0 && nowMs >= pub.timer.endsAt)} />
+          )}
         </>
       )}
 
